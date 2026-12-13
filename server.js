@@ -1,5 +1,5 @@
 import express from 'express';
-import { calculateAstrology, calculateVedic, calculateHumanDesign } from 'natalengine';
+import { calculateVedic, calculateHumanDesign } from 'natalengine';
 import { fromDate } from 'destiny-matrix-core';
 
 const app = express();
@@ -8,58 +8,62 @@ app.use(express.json());
 app.post('/calculate', async (req, res) => {
   try {
     const { date, time, lat, lng, timezone } = req.body;
-
-    // 1. Парсим время в десятичный формат (14:30 -> 14.5)
     const [hours, minutes] = time.split(':').map(Number);
     const decimalHour = hours + minutes / 60;
+    const tzOffset = 3; // Упрощение для Москвы
 
-    // 2. Получаем смещение часового пояса в часах (например, для Москвы это +3)
-    //    Внимание: это упрощение. Для точного расчета нужен корректный UTC offset.
-    //    В будущем его можно получать на фронтенде или через библиотеку.
-    const tzOffset = 3; // Временно фиксируем для Москвы. Позже заменим на динамический расчет.
-
-    // 3. Ведическая астрология (Джйотиш)
-    //    Сигнатура: (date, decimalHour, tzOffset, lat, lng)
     const vedic = calculateVedic(date, decimalHour, tzOffset, lat, lng);
-
-    // 4. Дизайн Человека
-    const humanDesign = calculateHumanDesign(date, decimalHour, tzOffset, lat, lng);
-
-    // 5. Матрица Судьбы
+    const hd = calculateHumanDesign(date, decimalHour, tzOffset, lat, lng);
     const matrix = fromDate(date);
 
-    // 6. Формируем ответ (оставляем только самое нужное)
     const result = {
       vedic: {
-        moonSign: vedic.moonSign,
-        positions: vedic.positions,
-        houses: vedic.houses,
+        ascendant: {
+          sign: vedic.ascendant?.sign || "Неизвестно",
+          degree: vedic.ascendant?.degree || "0",
+          nakshatra: vedic.ascendant?.nakshatra || "Неизвестно",
+          house: 1
+        },
+        planets: (vedic.planets || []).map(p => ({
+          name: p.name,
+          sign: p.sign,
+          degree: p.degree,
+          nakshatra: p.nakshatra,
+          house: p.house,
+          retrograde: p.isRetrograde || false
+        })),
+        yogas: vedic.yogas || [] 
       },
       humanDesign: {
-        type: humanDesign.type.name,
-        profile: humanDesign.profile,
-        authority: humanDesign.authority.name,
-        strategy: humanDesign.strategy,
-        channels: humanDesign.channels,
+        type: hd.type?.name || hd.type,
+        profile: hd.profile,
+        authority: hd.authority?.name || hd.authority,
+        strategy: hd.strategy,
+        falseSelf: hd.falseSelf,
+        signature: hd.signature,
+        definition: hd.definition,
+        cross: hd.cross,
+        channels: hd.channels
       },
       destinyMatrix: {
-        arcanaDay: matrix.points?.day,
-        arcanaMonth: matrix.points?.month,
-        arcanaYear: matrix.points?.year,
+        day: matrix.points?.day,
+        month: matrix.points?.month,
+        year: matrix.points?.year,
+        personal: matrix.points?.personal,
+        social: matrix.points?.social,
+        spiritual: matrix.points?.spiritual,
         center: matrix.points?.center,
         blockage: matrix.points?.blockage,
-        karmicTail: matrix.points?.karmicTail,
-      },
+        karmicTail: matrix.points?.karmicTail
+      }
     };
 
     res.json({ ok: true, data: result });
   } catch (error) {
     console.error('Calculation error:', error);
-    res.status(500).json({ ok: false, error: error.message, stack: error.stack });
+    res.status(500).json({ ok: false, error: error.message });
   }
 });
 
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => {
-  console.log(`Server running on port ${PORT}`);
-});
+app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
