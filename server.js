@@ -24,49 +24,58 @@ async function getCoordinates(placeName) {
   }
 }
 
-// Вспомогательная функция для вычисления смещения часового пояса
+// Безопасное вычисление смещения часового пояса
 function getTimezoneOffset(timeZone, date) {
-  const formatter = new Intl.DateTimeFormat('en-US', {
-    timeZone: timeZone,
-    timeZoneName: 'longOffset',
-  });
-  const parts = formatter.formatToParts(date);
-  const offsetPart = parts.find(p => p.type === 'timeZoneName');
-  if (offsetPart) {
-    const match = offsetPart.value.match(/GMT([+-])(\d{2}):(\d{2})/);
-    if (match) {
-      const sign = match[1] === '-' ? -1 : 1;
-      const hours = parseInt(match[2], 10);
-      const minutes = parseInt(match[3], 10);
-      return sign * (hours + minutes / 60);
+  try {
+    const formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone: timeZone,
+      timeZoneName: 'longOffset',
+    });
+    const parts = formatter.formatToParts(date);
+    const offsetPart = parts.find(p => p.type === 'timeZoneName');
+    if (offsetPart) {
+      const match = offsetPart.value.match(/GMT([+-])(\d{2}):(\d{2})/);
+      if (match) {
+        const sign = match[1] === '-' ? -1 : 1;
+        const hours = parseInt(match[2], 10);
+        const minutes = parseInt(match[3], 10);
+        return sign * (hours + minutes / 60);
+      }
     }
+    return 0;
+  } catch (e) {
+    console.error('Timezone offset calculation failed:', e);
+    return 3; // Фоллбэк (Москва)
   }
-  return 0; // Если не удалось определить, возвращаем UTC
 }
 
 app.post('/calculate', async (req, res) => {
   try {
     const { date, time, birth_place } = req.body;
-    const [hours, minutes] = time.split(':').map(Number);
+    
+    // Отрезаем секунды, если они есть (например, 13:28:00 -> 13:28)
+    const cleanTime = time.substring(0, 5); 
+    const [hours, minutes] = cleanTime.split(':').map(Number);
     const decimalHour = hours + minutes / 60;
 
     // 1. Определяем координаты по названию места рождения
     let coords = await getCoordinates(birth_place);
     if (!coords) {
       console.warn(`Геокодер не нашел "${birth_place}". Используем Москву по умолчанию.`);
-      coords = { lat: 55.7558, lon: 37.6173 }; // Фоллбэк на Москву
+      coords = { lat: 55.7558, lon: 37.6173 }; 
     }
     const { lat, lon } = coords;
 
     // 2. Определяем часовой пояс по координатам
     const tzArray = find(lat, lon);
-    const timeZone = tzArray[0] || 'Europe/Moscow';
+    const timeZone = (tzArray && tzArray.length > 0) ? tzArray[0] : 'Europe/Moscow';
 
     // 3. Вычисляем смещение часового пояса для конкретной даты рождения
-    const birthDateObj = new Date(`${date}T${time}:00Z`); 
+    // Используем cleanTime, чтобы избежать ошибки Invalid time value
+    const birthDateObj = new Date(`${date}T${cleanTime}:00Z`); 
     const timezoneOffset = getTimezoneOffset(timeZone, birthDateObj);
     
-    console.log(`Расчет для: ${birth_place}, lat: ${lat}, lon: ${lon}, TZ: ${timeZone}, Offset: ${timezoneOffset}`);
+    console.log(`Расчет: ${birth_place}, lat: ${lat}, lon: ${lon}, TZ: ${timeZone}, Offset: ${timezoneOffset}`);
 
     // 4. Астрологические расчеты
     const vedic = calculateVedic(date, decimalHour, timezoneOffset, lat, lon);
