@@ -6,7 +6,7 @@
   "dependencies": {
     "express": "^4.18.3",
     "@node-jhora/core": "^4.0.0",
-    "@node-jhora/ephe": "^440.3.0",
+    "@node-jhora/ephe": "^440.2.0",
     "free-human-design": "^1.0.1",
     "destiny-matrix-core": "^0.1.1"
   }
