@@ -46,18 +46,18 @@ app.post('/calculate', async (req, res) => {
     const timeZone = (tzArray && tzArray.length > 0) ? tzArray[0] : 'Europe/Moscow';
     const timezoneOffset = getTimezoneOffset(timeZone, new Date(`${date}T${cleanTime}:00Z`));
 
+    // ВОЗВРАЩАЕМ ПРАВИЛЬНЫЙ ПОРЯДОК АРГУМЕНТОВ
     const vedic = calculateVedic(date, decimalHour, timezoneOffset, lat, lon);
     const hd = calculateHumanDesign(date, decimalHour, timezoneOffset);
+    
+    // ВОЗВРАЩАЕМ СТРОКУ ВМЕСТО ОБЪЕКТА DATE
     const matrix = fromDate(date);
 
-    // ЖЕСТКИЙ ПАРСИНГ РЕТРОГРАДНОСТИ
+    // Парсинг ретроградности
     const retroPlanets = [];
     const planetsData = (vedic.planets || []).map(p => {
-      // Ищем любые возможные признаки ретроградности
-      const isRetro = p.isRetrograde === true || p.retrograde === true || p.R === true || (p.speed && p.speed < 0) || (p.longitudeSpeed && p.longitudeSpeed < 0);
-      
+      const isRetro = p.isRetrograde === true || p.retrograde === true || p.R === true || (p.speed && p.speed < 0);
       if (isRetro) retroPlanets.push(p.name);
-
       return {
         name: p.name,
         sign: p.sign,
@@ -78,8 +78,7 @@ app.post('/calculate', async (req, res) => {
         },
         retrograde_planets: retroPlanets.length > 0 ? retroPlanets : ["Нет ретроградных планет"],
         planets: planetsData,
-        yogas: vedic.yogas || [],
-        debug_raw_planets: vedic.planets // <-- ОТЛАДКА: смотрим, что реально отдает библиотека
+        yogas: vedic.yogas || []
       },
       humanDesign: {
         type: hd.type?.name || hd.type,
