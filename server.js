@@ -46,33 +46,49 @@ app.post('/calculate', async (req, res) => {
     const timeZone = (tzArray && tzArray.length > 0) ? tzArray[0] : 'Europe/Moscow';
     const timezoneOffset = getTimezoneOffset(timeZone, new Date(`${date}T${cleanTime}:00Z`));
 
+    // 1. Базовый расчет
     const vedic = calculateVedic(date, decimalHour, timezoneOffset, lat, lon);
     const hd = calculateHumanDesign(date, decimalHour, timezoneOffset);
     const matrix = fromDate(date);
 
-    // ОПРЕДЕЛЕНИЕ РЕТРОГРАДНОСТИ ЧЕРЕЗ СКОРОСТЬ (speed)
+    // 2. Расчет на 1 минуту вперед для определения ретроградности
+    const decimalHourFuture = decimalHour + (1 / 60); // 1 минута
+    const vedicFuture = calculateVedic(date, decimalHourFuture, timezoneOffset, lat, lon);
+
+    const ascendantSignIndex = vedic.positions?.ascendant?.rashi?.index || 1;
+
+    // 3. Формирование списка планет с домами и ретро-статусом
     const retroPlanets = [];
-    const planetsData = Object.keys(vedic.positions || {}).map(key => {
-      const p = vedic.positions[key];
-      
-      // Ищем поле speed в разных вариантах (зависит от библиотеки)
-      const speed = p.speed !== undefined ? p.speed : (p.longitudeSpeed !== undefined ? p.longitudeSpeed : 1);
-      
-      // Раху и Кету в ведической астрологии всегда ретроградны. Остальные — если speed < 0.
-      let isRetro = (key === 'rahu' || key === 'ketu') || (speed < 0);
+    const planetsData = Object.keys(vedic.positions || {})
+      .filter(key => key !== 'ascendant' && key !== 'midheaven')
+      .map(key => {
+        const p = vedic.positions[key];
+        const pFuture = vedicFuture.positions[key];
+        
+        // Определение ретроградности (Раху и Кету всегда ретро)
+        let isRetro = false;
+        if (key === 'rahu' || key === 'ketu') {
+          isRetro = true;
+        } else if (pFuture && pFuture.longitude < p.longitude) {
+          isRetro = true;
+        }
 
-      if (isRetro && key !== 'ascendant' && key !== 'midheaven') {
-          retroPlanets.push(p.rashi.name + " (" + key + ")");
-      }
+        // Расчет дома (Система целых знаков / Whole Sign)
+        const planetSignIndex = p.rashi?.index || 1;
+        const house = ((planetSignIndex - ascendantSignIndex + 12) % 12) + 1;
 
-      return {
-        name: key.toUpperCase(),
-        sign: p.rashi.name,
-        degree: p.degree,
-        nakshatra: p.nakshatra.name,
-        house: "N/A", 
-        status: isRetro ? "R (ретроградная)" : "прямая"
-      };
+        if (isRetro) {
+           retroPlanets.push(`${p.rashi?.name || key} (${key.toUpperCase()})`);
+        }
+
+        return {
+          name: key.toUpperCase(),
+          sign: p.rashi?.name || "Неизвестно",
+          degree: p.degree || "0",
+          nakshatra: p.nakshatra?.name || "Неизвестно",
+          house: house,
+          status: isRetro ? "R (ретроградная)" : "прямая"
+        };
     });
 
     const result = {
