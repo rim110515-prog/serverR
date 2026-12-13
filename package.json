@@ -1,0 +1,11 @@
+{
+  "name": "astro-calc-service",
+  "version": "1.0.0",
+  "main": "server.js",
+  "dependencies": {
+    "express": "^4.18.2",
+    "astrology-insights": "^2.3.4",
+    "hd-chart-engine": "^0.1.1",
+    "destiny-matrix-core": "^0.1.1"
+  }
+}
