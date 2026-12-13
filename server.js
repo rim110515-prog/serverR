@@ -1,7 +1,16 @@
 import express from 'express';
 import { NodeJHora } from '@node-jhora/core';
+import { registerNodeBspLoaderFromCore } from '@node-jhora/core/node/register.mjs';
 import { computeChart } from 'free-human-design';
 import { fromDate } from 'destiny-matrix-core';
+
+// 1. Инициализация загрузчика эфемерид для Node.js
+try {
+  registerNodeBspLoaderFromCore();
+  console.log('Ephemeris loader registered successfully.');
+} catch (e) {
+  console.error('Failed to register ephemeris loader:', e);
+}
 
 const app = express();
 app.use(express.json());
@@ -10,12 +19,16 @@ app.post('/calculate', async (req, res) => {
   try {
     const { date, time, lat, lng, timezone } = req.body;
 
-    // 1. Ведическая астрология (@node-jhora/core)
-    // Библиотека требует инициализации, но в новых версиях это может быть автоматически
-    const birthDate = new Date(`${date}T${time}:00`);
-    const vedicChart = await NodeJHora.calculate(birthDate, { latitude: lat, longitude: lng });
+    console.log(`Starting calculation for ${date} ${time}...`);
 
-    // 2. Дизайн Человека (free-human-design)
+    // 2. Ведическая астрология (@node-jhora/core)
+    const birthDate = new Date(`${date}T${time}:00`);
+    const vedicChart = await NodeJHora.calculate(birthDate, { 
+      latitude: lat, 
+      longitude: lng 
+    });
+
+    // 3. Дизайн Человека (free-human-design)
     const hdChart = computeChart({
       birthdate: date,
       birthtime: time,
@@ -23,39 +36,38 @@ app.post('/calculate', async (req, res) => {
       location: { lat, lng },
     });
 
-    // 3. Матрица Судьбы (destiny-matrix-core)
+    // 4. Матрица Судьбы (destiny-matrix-core)
     const matrixChart = fromDate(date);
 
-    // Фильтруем данные, оставляя только необходимое
+    // 5. Формируем ответ (пытаемся достать нужные поля)
     const result = {
       vedic: {
-        planets: vedicChart.planets,
-        houses: vedicChart.houses,
-        // Добавьте другие нужные поля, если они есть в vedicChart
+        planets: vedicChart?.planets || vedicChart?.grahas || vedicChart,
+        houses: vedicChart?.houses || vedicChart?.bhavas,
       },
       humanDesign: {
-        type: hdChart.type,
-        profile: hdChart.profile,
-        authority: hdChart.authority,
-        strategy: hdChart.strategy,
-        channels: hdChart.channels,
-        centers: hdChart.centers,
+        type: hdChart?.type,
+        profile: hdChart?.profile,
+        authority: hdChart?.authority,
+        strategy: hdChart?.strategy,
+        channels: hdChart?.channels,
+        centers: hdChart?.centers,
       },
       destinyMatrix: {
-        arcanaDay: matrixChart.arcanaDay,
-        arcanaMonth: matrixChart.arcanaMonth,
-        arcanaYear: matrixChart.arcanaYear,
-        center: matrixChart.center,
-        blockage: matrixChart.blockage,
-        karmicTail: matrixChart.karmicTail,
-        // Добавьте другие нужные поля
+        arcanaDay: matrixChart?.arcanaDay,
+        arcanaMonth: matrixChart?.arcanaMonth,
+        arcanaYear: matrixChart?.arcanaYear,
+        center: matrixChart?.center,
+        blockage: matrixChart?.blockage,
+        karmicTail: matrixChart?.karmicTail,
       },
     };
 
+    console.log('Calculation successful!');
     res.json({ ok: true, data: result });
   } catch (error) {
     console.error('Calculation error:', error);
-    res.status(500).json({ ok: false, error: error.message });
+    res.status(500).json({ ok: false, error: error.message, stack: error.stack });
   }
 });
 
