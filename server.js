@@ -46,18 +46,21 @@ app.post('/calculate', async (req, res) => {
     const timeZone = (tzArray && tzArray.length > 0) ? tzArray[0] : 'Europe/Moscow';
     const timezoneOffset = getTimezoneOffset(timeZone, new Date(`${date}T${cleanTime}:00Z`));
 
-    // ВОЗВРАЩАЕМ ПРАВИЛЬНЫЙ ПОРЯДОК АРГУМЕНТОВ
+    // ВОТ ЗДЕСЬ БЫЛА ОШИБКА: правильный порядок (дата, время, часовой_пояс, широта, долгота)
     const vedic = calculateVedic(date, decimalHour, timezoneOffset, lat, lon);
     const hd = calculateHumanDesign(date, decimalHour, timezoneOffset);
     
-    // ВОЗВРАЩАЕМ СТРОКУ ВМЕСТО ОБЪЕКТА DATE
+    // Матрица принимает строку
     const matrix = fromDate(date);
 
-    // Парсинг ретроградности
+    // Безопасный парсинг ретроградности
     const retroPlanets = [];
     const planetsData = (vedic.planets || []).map(p => {
-      const isRetro = p.isRetrograde === true || p.retrograde === true || p.R === true || (p.speed && p.speed < 0);
+      // Проверяем все возможные варианты флага от библиотеки
+      const isRetro = p.isRetrograde === true || p.retrograde === true || p.R === true || (p.speed !== undefined && p.speed < 0);
+      
       if (isRetro) retroPlanets.push(p.name);
+
       return {
         name: p.name,
         sign: p.sign,
@@ -106,6 +109,7 @@ app.post('/calculate', async (req, res) => {
 
     res.json({ ok: true, data: result });
   } catch (error) {
+    console.error("Error:", error);
     res.status(500).json({ ok: false, error: error.message });
   }
 });
