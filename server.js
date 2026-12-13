@@ -46,42 +46,46 @@ app.post('/calculate', async (req, res) => {
     const timeZone = (tzArray && tzArray.length > 0) ? tzArray[0] : 'Europe/Moscow';
     const timezoneOffset = getTimezoneOffset(timeZone, new Date(`${date}T${cleanTime}:00Z`));
 
-    // ДИАГНОСТИКА: Ловим ошибку Ведической астрологии
-    let vedic = {};
-    let vedicError = null;
-    try {
-        vedic = calculateVedic(date, decimalHour, timezoneOffset, lat, lon);
-    } catch (e) {
-        vedicError = e.message || String(e);
-        console.error("VEDIC ERROR:", e);
-    }
-
-    // ДИАГНОСТИКА: Ловим ошибку Матрицы
-    let matrix = {};
-    let matrixError = null;
-    try {
-        matrix = fromDate(date);
-    } catch (e) {
-        matrixError = e.message || String(e);
-        console.error("MATRIX ERROR:", e);
-    }
-
+    const vedic = calculateVedic(date, decimalHour, timezoneOffset, lat, lon);
     const hd = calculateHumanDesign(date, decimalHour, timezoneOffset);
+    const matrix = fromDate(date);
 
-    // Если библиотека вернула пустоту, но ошибки нет - значит неправильные аргументы
+    // ОПРЕДЕЛЕНИЕ РЕТРОГРАДНОСТИ ЧЕРЕЗ СКОРОСТЬ (speed)
+    const retroPlanets = [];
+    const planetsData = Object.keys(vedic.positions || {}).map(key => {
+      const p = vedic.positions[key];
+      
+      // Ищем поле speed в разных вариантах (зависит от библиотеки)
+      const speed = p.speed !== undefined ? p.speed : (p.longitudeSpeed !== undefined ? p.longitudeSpeed : 1);
+      
+      // Раху и Кету в ведической астрологии всегда ретроградны. Остальные — если speed < 0.
+      let isRetro = (key === 'rahu' || key === 'ketu') || (speed < 0);
+
+      if (isRetro && key !== 'ascendant' && key !== 'midheaven') {
+          retroPlanets.push(p.rashi.name + " (" + key + ")");
+      }
+
+      return {
+        name: key.toUpperCase(),
+        sign: p.rashi.name,
+        degree: p.degree,
+        nakshatra: p.nakshatra.name,
+        house: "N/A", 
+        status: isRetro ? "R (ретроградная)" : "прямая"
+      };
+    });
+
     const result = {
       vedic: {
-        error: vedicError,
-        raw: vedic, // Отдаем сырой ответ библиотеки!
         ascendant: {
-          sign: vedic?.ascendant?.sign || "Неизвестно",
-          degree: vedic?.ascendant?.degree || "0",
-          nakshatra: vedic?.ascendant?.nakshatra || "Неизвестно",
+          sign: vedic.positions?.ascendant?.rashi?.name || "Неизвестно",
+          degree: vedic.positions?.ascendant?.degree || "0",
+          nakshatra: vedic.positions?.ascendant?.nakshatra?.name || "Неизвестно",
           house: 1
         },
-        retrograde_planets: [],
-        planets: vedic?.planets || [],
-        yogas: vedic?.yogas || []
+        retrograde_planets: retroPlanets.length > 0 ? retroPlanets : ["Нет ретроградных планет"],
+        planets: planetsData,
+        yogas: vedic.yogas || []
       },
       humanDesign: {
         type: hd.type?.name || hd.type,
@@ -95,17 +99,20 @@ app.post('/calculate', async (req, res) => {
         channels: hd.channels
       },
       destinyMatrix: {
-        error: matrixError,
-        raw: matrix, // Отдаем сырой ответ библиотеки!
-        day: matrix?.points?.day,
-        month: matrix?.points?.month,
-        year: matrix?.points?.year
+        day: matrix.points?.day,
+        month: matrix.points?.month,
+        year: matrix.points?.year,
+        personal: matrix.points?.personal,
+        social: matrix.points?.social,
+        spiritual: matrix.points?.spiritual,
+        center: matrix.points?.center,
+        blockage: matrix.points?.blockage,
+        karmicTail: matrix.points?.karmicTail
       }
     };
 
     res.json({ ok: true, data: result });
   } catch (error) {
-    console.error("SERVER ERROR:", error);
     res.status(500).json({ ok: false, error: error.message });
   }
 });
