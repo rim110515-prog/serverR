@@ -4,9 +4,9 @@
   "type": "module",
   "main": "server.js",
   "dependencies": {
-    "express": "^4.18.2",
+    "express": "^4.18.3",
     "@node-jhora/core": "^4.0.0",
-    "free-human-design": "^1.0.0",
+    "free-human-design": "^1.0.1",
     "destiny-matrix-core": "^0.1.1"
   }
 }
