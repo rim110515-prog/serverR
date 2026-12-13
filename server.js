@@ -46,42 +46,42 @@ app.post('/calculate', async (req, res) => {
     const timeZone = (tzArray && tzArray.length > 0) ? tzArray[0] : 'Europe/Moscow';
     const timezoneOffset = getTimezoneOffset(timeZone, new Date(`${date}T${cleanTime}:00Z`));
 
-    // ВОТ ЗДЕСЬ БЫЛА ОШИБКА: правильный порядок (дата, время, часовой_пояс, широта, долгота)
-    const vedic = calculateVedic(date, decimalHour, timezoneOffset, lat, lon);
+    // ДИАГНОСТИКА: Ловим ошибку Ведической астрологии
+    let vedic = {};
+    let vedicError = null;
+    try {
+        vedic = calculateVedic(date, decimalHour, timezoneOffset, lat, lon);
+    } catch (e) {
+        vedicError = e.message || String(e);
+        console.error("VEDIC ERROR:", e);
+    }
+
+    // ДИАГНОСТИКА: Ловим ошибку Матрицы
+    let matrix = {};
+    let matrixError = null;
+    try {
+        matrix = fromDate(date);
+    } catch (e) {
+        matrixError = e.message || String(e);
+        console.error("MATRIX ERROR:", e);
+    }
+
     const hd = calculateHumanDesign(date, decimalHour, timezoneOffset);
-    
-    // Матрица принимает строку
-    const matrix = fromDate(date);
 
-    // Безопасный парсинг ретроградности
-    const retroPlanets = [];
-    const planetsData = (vedic.planets || []).map(p => {
-      // Проверяем все возможные варианты флага от библиотеки
-      const isRetro = p.isRetrograde === true || p.retrograde === true || p.R === true || (p.speed !== undefined && p.speed < 0);
-      
-      if (isRetro) retroPlanets.push(p.name);
-
-      return {
-        name: p.name,
-        sign: p.sign,
-        degree: p.degree,
-        nakshatra: p.nakshatra,
-        house: p.house,
-        status: isRetro ? "R (ретроградная)" : "прямая"
-      };
-    });
-
+    // Если библиотека вернула пустоту, но ошибки нет - значит неправильные аргументы
     const result = {
       vedic: {
+        error: vedicError,
+        raw: vedic, // Отдаем сырой ответ библиотеки!
         ascendant: {
-          sign: vedic.ascendant?.sign || "Неизвестно",
-          degree: vedic.ascendant?.degree || "0",
-          nakshatra: vedic.ascendant?.nakshatra || "Неизвестно",
+          sign: vedic?.ascendant?.sign || "Неизвестно",
+          degree: vedic?.ascendant?.degree || "0",
+          nakshatra: vedic?.ascendant?.nakshatra || "Неизвестно",
           house: 1
         },
-        retrograde_planets: retroPlanets.length > 0 ? retroPlanets : ["Нет ретроградных планет"],
-        planets: planetsData,
-        yogas: vedic.yogas || []
+        retrograde_planets: [],
+        planets: vedic?.planets || [],
+        yogas: vedic?.yogas || []
       },
       humanDesign: {
         type: hd.type?.name || hd.type,
@@ -95,21 +95,17 @@ app.post('/calculate', async (req, res) => {
         channels: hd.channels
       },
       destinyMatrix: {
-        day: matrix.points?.day,
-        month: matrix.points?.month,
-        year: matrix.points?.year,
-        personal: matrix.points?.personal,
-        social: matrix.points?.social,
-        spiritual: matrix.points?.spiritual,
-        center: matrix.points?.center,
-        blockage: matrix.points?.blockage,
-        karmicTail: matrix.points?.karmicTail
+        error: matrixError,
+        raw: matrix, // Отдаем сырой ответ библиотеки!
+        day: matrix?.points?.day,
+        month: matrix?.points?.month,
+        year: matrix?.points?.year
       }
     };
 
     res.json({ ok: true, data: result });
   } catch (error) {
-    console.error("Error:", error);
+    console.error("SERVER ERROR:", error);
     res.status(500).json({ ok: false, error: error.message });
   }
 });
