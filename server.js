@@ -1,6 +1,5 @@
 import express from 'express';
 import { calculateVedic, calculateHumanDesign } from 'natalengine';
-import { fromDate } from 'destiny-matrix-core';
 import { find } from 'geo-tz';
 
 const app = express();
@@ -32,6 +31,49 @@ function getTimezoneOffset(timeZone, date) {
   } catch (e) { return 3; }
 }
 
+// Сворачивание числа до аркана (1-22)
+function reduceTo22(num) {
+  let n = Math.abs(num);
+  while (n > 22) {
+    n = String(n).split('').reduce((a, b) => a + parseInt(b, 10), 0);
+  }
+  return n === 0 ? 22 : n;
+}
+
+// Расчет Матрицы Судьбы (классическая формула)
+function calculateMatrix(dateStr) {
+  const [year, month, day] = dateStr.split('-').map(Number);
+  
+  const dayArcana = reduceTo22(day);
+  const monthArcana = reduceTo22(month);
+  const yearArcana = reduceTo22(year);
+  
+  const center = reduceTo22(dayArcana + monthArcana + yearArcana);
+  
+  // Кармический хвост: три аркана (день, месяц, год)
+  const karmicTail = [dayArcana, monthArcana, yearArcana];
+  
+  // Блокировка (точка d) — сумма дня и месяца
+  const blockage = reduceTo22(dayArcana + monthArcana);
+  
+  // Предназначения (упрощенные)
+  const personal = reduceTo22(dayArcana + monthArcana);
+  const social = reduceTo22(monthArcana + yearArcana);
+  const spiritual = reduceTo22(dayArcana + yearArcana);
+  
+  return {
+    day: dayArcana,
+    month: monthArcana,
+    year: yearArcana,
+    center: center,
+    blockage: blockage,
+    karmicTail: karmicTail,
+    personal: personal,
+    social: social,
+    spiritual: spiritual
+  };
+}
+
 app.post('/calculate', async (req, res) => {
   try {
     const { date, time, birth_place } = req.body;
@@ -46,18 +88,18 @@ app.post('/calculate', async (req, res) => {
     const timeZone = (tzArray && tzArray.length > 0) ? tzArray[0] : 'Europe/Moscow';
     const timezoneOffset = getTimezoneOffset(timeZone, new Date(`${date}T${cleanTime}:00Z`));
 
-    // 1. Базовый расчет
     const vedic = calculateVedic(date, decimalHour, timezoneOffset, lat, lon);
     const hd = calculateHumanDesign(date, decimalHour, timezoneOffset);
-    const matrix = fromDate(date);
+    
+    // Математический расчет Матрицы Судьбы
+    const matrix = calculateMatrix(date);
 
-    // 2. Расчет на 1 минуту вперед для определения ретроградности
-    const decimalHourFuture = decimalHour + (1 / 60); // 1 минута
+    // Расчет на 1 минуту вперед для ретроградности
+    const decimalHourFuture = decimalHour + (1 / 60);
     const vedicFuture = calculateVedic(date, decimalHourFuture, timezoneOffset, lat, lon);
 
     const ascendantSignIndex = vedic.positions?.ascendant?.rashi?.index || 1;
 
-    // 3. Формирование списка планет с домами и ретро-статусом
     const retroPlanets = [];
     const planetsData = Object.keys(vedic.positions || {})
       .filter(key => key !== 'ascendant' && key !== 'midheaven')
@@ -65,7 +107,6 @@ app.post('/calculate', async (req, res) => {
         const p = vedic.positions[key];
         const pFuture = vedicFuture.positions[key];
         
-        // Определение ретроградности (Раху и Кету всегда ретро)
         let isRetro = false;
         if (key === 'rahu' || key === 'ketu') {
           isRetro = true;
@@ -73,7 +114,6 @@ app.post('/calculate', async (req, res) => {
           isRetro = true;
         }
 
-        // Расчет дома (Система целых знаков / Whole Sign)
         const planetSignIndex = p.rashi?.index || 1;
         const house = ((planetSignIndex - ascendantSignIndex + 12) % 12) + 1;
 
@@ -114,17 +154,7 @@ app.post('/calculate', async (req, res) => {
         cross: hd.incarnationCross?.name || hd.cross,
         channels: hd.channels
       },
-      destinyMatrix: {
-        day: matrix.points?.day,
-        month: matrix.points?.month,
-        year: matrix.points?.year,
-        personal: matrix.points?.personal,
-        social: matrix.points?.social,
-        spiritual: matrix.points?.spiritual,
-        center: matrix.points?.center,
-        blockage: matrix.points?.blockage,
-        karmicTail: matrix.points?.karmicTail
-      }
+      destinyMatrix: matrix
     };
 
     res.json({ ok: true, data: result });
