@@ -56,21 +56,40 @@ function calculateMatrix(dateStr) {
   };
 }
 
-// Правила аспектов (по домам от себя)
 const ASPECT_RULES = {
-  mars: [4, 7, 8],
-  jupiter: [5, 7, 9],
-  saturn: [3, 7, 10],
-  sun: [7],
-  moon: [7],
-  mercury: [7],
-  venus: [7],
-  rahu: [7],
-  ketu: [7],
+  mars: [4, 7, 8], jupiter: [5, 7, 9], saturn: [3, 7, 10],
+  sun: [7], moon: [7], mercury: [7], venus: [7], rahu: [7], ketu: [7],
 };
 
-// Планеты для карак (классика — 7 планет, без Раху/Кету)
 const KARAKA_PLANETS = ['sun', 'moon', 'mars', 'mercury', 'jupiter', 'venus', 'saturn'];
+
+// Детерминированное дополнение ДЧ по типу (библиотека strategy/falseSelf/signature не отдаёт)
+function enrichHumanDesign(hd) {
+  const typeStr = (hd.type?.name || hd.type || "").toString().toLowerCase();
+  let strategy, falseSelf, signature;
+  if (typeStr.includes("manifesting generator")) {
+    strategy = "Respond, then inform"; falseSelf = "Frustration"; signature = "Satisfaction";
+  } else if (typeStr.includes("manifestor")) {
+    strategy = "Inform"; falseSelf = "Anger"; signature = "Peace";
+  } else if (typeStr.includes("generator")) {
+    strategy = "Wait to respond"; falseSelf = "Frustration"; signature = "Satisfaction";
+  } else if (typeStr.includes("projector")) {
+    strategy = "Wait for invitation"; falseSelf = "Bitterness"; signature = "Success";
+  } else if (typeStr.includes("reflector")) {
+    strategy = "Wait a lunar cycle"; falseSelf = "Disappointment"; signature = "Surprise";
+  }
+  return {
+    type: hd.type?.name || hd.type,
+    profile: hd.profile,
+    authority: hd.authority?.name || hd.authority,
+    strategy: hd.strategy || strategy,
+    falseSelf: hd.notSelf || hd.falseSelf || falseSelf,
+    signature: hd.signature || signature,
+    definition: hd.definition,
+    cross: hd.incarnationCross?.name || hd.cross,
+    channels: hd.channels
+  };
+}
 
 app.post('/calculate', async (req, res) => {
   try {
@@ -87,10 +106,9 @@ app.post('/calculate', async (req, res) => {
     const timezoneOffset = getTimezoneOffset(timeZone, new Date(`${date}T${cleanTime}:00Z`));
 
     const vedic = calculateVedic(date, decimalHour, timezoneOffset, lat, lon);
-    const hd = calculateHumanDesign(date, decimalHour, timezoneOffset);
+    const hdRaw = calculateHumanDesign(date, decimalHour, timezoneOffset);
     const matrix = calculateMatrix(date);
 
-    // Ретроградность — сравнение долгот через 1 минуту
     const decimalHourFuture = decimalHour + (1 / 60);
     const vedicFuture = calculateVedic(date, decimalHourFuture, timezoneOffset, lat, lon);
 
@@ -104,20 +122,14 @@ app.post('/calculate', async (req, res) => {
         const pFuture = vedicFuture.positions[key];
 
         let isRetro = false;
-        if (key === 'rahu' || key === 'ketu') {
-          isRetro = true;
-        } else if (pFuture && pFuture.longitude < p.longitude) {
-          isRetro = true;
-        }
+        if (key === 'rahu' || key === 'ketu') isRetro = true;
+        else if (pFuture && pFuture.longitude < p.longitude) isRetro = true;
 
         const planetSignIndex = p.rashi?.index || 1;
         const house = ((planetSignIndex - ascendantSignIndex + 12) % 12) + 1;
 
-        if (isRetro) {
-          retroPlanets.push(p.rashi?.name || key);
-        }
+        if (isRetro) retroPlanets.push(p.rashi?.name || key);
 
-        // Аспекты: дома, куда планета аспектирует
         const aspectRules = ASPECT_RULES[key] || [7];
         const aspects = aspectRules.map(offset => {
           const targetHouse = ((house - 1 + (offset - 1)) % 12) + 1;
@@ -135,12 +147,13 @@ app.post('/calculate', async (req, res) => {
         };
       });
 
-    // Караки — по максимальному градусу внутри знака (7 планет без Раху/Кету)
     const karakaCandidates = KARAKA_PLANETS
       .map(key => ({ key, degree: vedic.positions?.[key]?.rashi?.degreeInSign || 0 }))
       .sort((a, b) => b.degree - a.degree);
     const atmakaraka = karakaCandidates[0]?.key?.toUpperCase() || null;
     const amatyakaraka = karakaCandidates[1]?.key?.toUpperCase() || null;
+
+    const hd = enrichHumanDesign(hdRaw);
 
     const result = {
       vedic: {
@@ -156,17 +169,7 @@ app.post('/calculate', async (req, res) => {
         planets: planetsData,
         yogas: vedic.yogas || []
       },
-      humanDesign: {
-        type: hd.type?.name || hd.type,
-        profile: hd.profile,
-        authority: hd.authority?.name || hd.authority,
-        strategy: hd.strategy,
-        falseSelf: hd.notSelf,
-        signature: hd.signature,
-        definition: hd.definition,
-        cross: hd.incarnationCross?.name || hd.cross,
-        channels: hd.channels
-      },
+      humanDesign: hd,
       destinyMatrix: matrix
     };
 
