@@ -31,7 +31,6 @@ function getTimezoneOffset(timeZone, date) {
   } catch (e) { return 3; }
 }
 
-// Сворачивание числа до аркана (1-22)
 function reduceTo22(num) {
   let n = Math.abs(num);
   while (n > 22) {
@@ -40,44 +39,43 @@ function reduceTo22(num) {
   return n === 0 ? 22 : n;
 }
 
-// Расчет Матрицы Судьбы (классическая формула)
 function calculateMatrix(dateStr) {
   const [year, month, day] = dateStr.split('-').map(Number);
-  
   const dayArcana = reduceTo22(day);
   const monthArcana = reduceTo22(month);
   const yearArcana = reduceTo22(year);
-  
   const center = reduceTo22(dayArcana + monthArcana + yearArcana);
-  
-  // Кармический хвост: три аркана (день, месяц, год)
   const karmicTail = [dayArcana, monthArcana, yearArcana];
-  
-  // Блокировка (точка d) — сумма дня и месяца
   const blockage = reduceTo22(dayArcana + monthArcana);
-  
-  // Предназначения (упрощенные)
   const personal = reduceTo22(dayArcana + monthArcana);
   const social = reduceTo22(monthArcana + yearArcana);
   const spiritual = reduceTo22(dayArcana + yearArcana);
-  
   return {
-    day: dayArcana,
-    month: monthArcana,
-    year: yearArcana,
-    center: center,
-    blockage: blockage,
-    karmicTail: karmicTail,
-    personal: personal,
-    social: social,
-    spiritual: spiritual
+    day: dayArcana, month: monthArcana, year: yearArcana,
+    center, blockage, karmicTail, personal, social, spiritual
   };
 }
+
+// Правила аспектов (по домам от себя)
+const ASPECT_RULES = {
+  mars: [4, 7, 8],
+  jupiter: [5, 7, 9],
+  saturn: [3, 7, 10],
+  sun: [7],
+  moon: [7],
+  mercury: [7],
+  venus: [7],
+  rahu: [7],
+  ketu: [7],
+};
+
+// Планеты для карак (классика — 7 планет, без Раху/Кету)
+const KARAKA_PLANETS = ['sun', 'moon', 'mars', 'mercury', 'jupiter', 'venus', 'saturn'];
 
 app.post('/calculate', async (req, res) => {
   try {
     const { date, time, birth_place } = req.body;
-    const cleanTime = time.substring(0, 5); 
+    const cleanTime = time.substring(0, 5);
     const [hours, minutes] = cleanTime.split(':').map(Number);
     const decimalHour = hours + minutes / 60;
 
@@ -90,11 +88,9 @@ app.post('/calculate', async (req, res) => {
 
     const vedic = calculateVedic(date, decimalHour, timezoneOffset, lat, lon);
     const hd = calculateHumanDesign(date, decimalHour, timezoneOffset);
-    
-    // Математический расчет Матрицы Судьбы
     const matrix = calculateMatrix(date);
 
-    // Расчет на 1 минуту вперед для ретроградности
+    // Ретроградность — сравнение долгот через 1 минуту
     const decimalHourFuture = decimalHour + (1 / 60);
     const vedicFuture = calculateVedic(date, decimalHourFuture, timezoneOffset, lat, lon);
 
@@ -106,7 +102,7 @@ app.post('/calculate', async (req, res) => {
       .map(key => {
         const p = vedic.positions[key];
         const pFuture = vedicFuture.positions[key];
-        
+
         let isRetro = false;
         if (key === 'rahu' || key === 'ketu') {
           isRetro = true;
@@ -118,8 +114,15 @@ app.post('/calculate', async (req, res) => {
         const house = ((planetSignIndex - ascendantSignIndex + 12) % 12) + 1;
 
         if (isRetro) {
-           retroPlanets.push(`${p.rashi?.name || key} (${key.toUpperCase()})`);
+          retroPlanets.push(p.rashi?.name || key);
         }
+
+        // Аспекты: дома, куда планета аспектирует
+        const aspectRules = ASPECT_RULES[key] || [7];
+        const aspects = aspectRules.map(offset => {
+          const targetHouse = ((house - 1 + (offset - 1)) % 12) + 1;
+          return { house: targetHouse, type: `${offset}-й` };
+        });
 
         return {
           name: key.toUpperCase(),
@@ -127,9 +130,17 @@ app.post('/calculate', async (req, res) => {
           degree: p.degree || "0",
           nakshatra: p.nakshatra?.name || "Неизвестно",
           house: house,
-          status: isRetro ? "R (ретроградная)" : "прямая"
+          status: isRetro ? "R (ретроградная)" : "прямая",
+          aspects: aspects,
         };
-    });
+      });
+
+    // Караки — по максимальному градусу внутри знака (7 планет без Раху/Кету)
+    const karakaCandidates = KARAKA_PLANETS
+      .map(key => ({ key, degree: vedic.positions?.[key]?.rashi?.degreeInSign || 0 }))
+      .sort((a, b) => b.degree - a.degree);
+    const atmakaraka = karakaCandidates[0]?.key?.toUpperCase() || null;
+    const amatyakaraka = karakaCandidates[1]?.key?.toUpperCase() || null;
 
     const result = {
       vedic: {
@@ -140,6 +151,8 @@ app.post('/calculate', async (req, res) => {
           house: 1
         },
         retrograde_planets: retroPlanets.length > 0 ? retroPlanets : ["Нет ретроградных планет"],
+        atmakaraka: atmakaraka,
+        amatyakaraka: amatyakaraka,
         planets: planetsData,
         yogas: vedic.yogas || []
       },
