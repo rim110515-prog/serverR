@@ -33,9 +33,7 @@ function getTimezoneOffset(timeZone, date) {
 
 function reduceTo22(num) {
   let n = Math.abs(num);
-  while (n > 22) {
-    n = String(n).split('').reduce((a, b) => a + parseInt(b, 10), 0);
-  }
+  while (n > 22) n = String(n).split('').reduce((a, b) => a + parseInt(b, 10), 0);
   return n === 0 ? 22 : n;
 }
 
@@ -50,10 +48,7 @@ function calculateMatrix(dateStr) {
   const personal = reduceTo22(dayArcana + monthArcana);
   const social = reduceTo22(monthArcana + yearArcana);
   const spiritual = reduceTo22(dayArcana + yearArcana);
-  return {
-    day: dayArcana, month: monthArcana, year: yearArcana,
-    center, blockage, karmicTail, personal, social, spiritual
-  };
+  return { day: dayArcana, month: monthArcana, year: yearArcana, center, blockage, karmicTail, personal, social, spiritual };
 }
 
 const ASPECT_RULES = {
@@ -62,22 +57,16 @@ const ASPECT_RULES = {
 };
 
 const KARAKA_PLANETS = ['sun', 'moon', 'mars', 'mercury', 'jupiter', 'venus', 'saturn'];
+const CLASSIC_PLANETS = ['sun', 'moon', 'mars', 'mercury', 'jupiter', 'venus', 'saturn'];
 
-// Детерминированное дополнение ДЧ по типу (библиотека strategy/falseSelf/signature не отдаёт)
 function enrichHumanDesign(hd) {
   const typeStr = (hd.type?.name || hd.type || "").toString().toLowerCase();
   let strategy, falseSelf, signature;
-  if (typeStr.includes("manifesting generator")) {
-    strategy = "Respond, then inform"; falseSelf = "Frustration"; signature = "Satisfaction";
-  } else if (typeStr.includes("manifestor")) {
-    strategy = "Inform"; falseSelf = "Anger"; signature = "Peace";
-  } else if (typeStr.includes("generator")) {
-    strategy = "Wait to respond"; falseSelf = "Frustration"; signature = "Satisfaction";
-  } else if (typeStr.includes("projector")) {
-    strategy = "Wait for invitation"; falseSelf = "Bitterness"; signature = "Success";
-  } else if (typeStr.includes("reflector")) {
-    strategy = "Wait a lunar cycle"; falseSelf = "Disappointment"; signature = "Surprise";
-  }
+  if (typeStr.includes("manifesting generator")) { strategy = "Respond, then inform"; falseSelf = "Frustration"; signature = "Satisfaction"; }
+  else if (typeStr.includes("manifestor")) { strategy = "Inform"; falseSelf = "Anger"; signature = "Peace"; }
+  else if (typeStr.includes("generator")) { strategy = "Wait to respond"; falseSelf = "Frustration"; signature = "Satisfaction"; }
+  else if (typeStr.includes("projector")) { strategy = "Wait for invitation"; falseSelf = "Bitterness"; signature = "Success"; }
+  else if (typeStr.includes("reflector")) { strategy = "Wait a lunar cycle"; falseSelf = "Disappointment"; signature = "Surprise"; }
   return {
     type: hd.type?.name || hd.type,
     profile: hd.profile,
@@ -114,13 +103,14 @@ app.post('/calculate', async (req, res) => {
 
     const ascendantSignIndex = vedic.positions?.ascendant?.rashi?.index || 1;
 
-    const retroPlanets = [];
+    const retroPlanets: string[] = [];
     const planetsData = Object.keys(vedic.positions || {})
       .filter(key => key !== 'ascendant' && key !== 'midheaven')
       .map(key => {
         const p = vedic.positions[key];
         const pFuture = vedicFuture.positions[key];
 
+        // Раху и Кету ретроградны по природе всегда
         let isRetro = false;
         if (key === 'rahu' || key === 'ketu') isRetro = true;
         else if (pFuture && pFuture.longitude < p.longitude) isRetro = true;
@@ -128,7 +118,10 @@ app.post('/calculate', async (req, res) => {
         const planetSignIndex = p.rashi?.index || 1;
         const house = ((planetSignIndex - ascendantSignIndex + 12) % 12) + 1;
 
-        if (isRetro) retroPlanets.push(p.rashi?.name || key);
+        // В список ретроградных — только классические планеты, формат "MARS (Simha)"
+        if (isRetro && CLASSIC_PLANETS.includes(key)) {
+          retroPlanets.push(`${key.toUpperCase()} (${p.rashi?.name || "?"})`);
+        }
 
         const aspectRules = ASPECT_RULES[key] || [7];
         const aspects = aspectRules.map(offset => {
