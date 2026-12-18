@@ -103,7 +103,7 @@ app.post('/calculate', async (req, res) => {
 
     const ascendantSignIndex = vedic.positions?.ascendant?.rashi?.index || 1;
 
-    const retroPlanets: string[] = [];
+    const retroPlanets = [];
     const planetsData = Object.keys(vedic.positions || {})
       .filter(key => key !== 'ascendant' && key !== 'midheaven')
       .map(key => {
